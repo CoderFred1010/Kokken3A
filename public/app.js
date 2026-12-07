@@ -143,14 +143,21 @@
   let meetings = null;
   let meetingsError = false;
 
+  let pastMeetings = [];
+  const findMeeting = (id) => [...(meetings || []), ...pastMeetings].find((m) => String(m.id) === String(id));
+
   async function loadMeetings() {
     try {
-      const res = await fetch("/api/meetings");
+      const res = await fetch("/api/meetings?all=1");
       if (!res.ok) throw new Error(res.status);
-      meetings = await res.json();
+      const all = await res.json();
+      const todayKey = ymd(new Date());
+      meetings = all.filter((m) => m.date >= todayKey);
+      pastMeetings = all.filter((m) => m.date < todayKey).reverse(); // nyeste først
       meetingsError = false;
     } catch {
       meetings = [];
+      pastMeetings = [];
       meetingsError = true;
     }
     renderHjem();
@@ -174,25 +181,62 @@
     document.documentElement.lang = lang;
   }
 
-  function meetingCard(m, { actions = false } = {}) {
-    const d = parseYMD(m.date);
+  function meetingWhen(m) {
     const k = t("kalender");
-    const when = m.time
+    return m.time
       ? `${esc(formatDate(m.date))} ${esc(k.at)} ${esc(m.time)}`
       : `${esc(formatDate(m.date))} · <span class="tbd">${esc(k.timeTbd)}</span>`;
+  }
+  const dateBadge = (m) => {
+    const d = parseYMD(m.date);
+    return `<div class="date-badge"><span class="day">${d.getDate()}</span><span class="mon">${esc(d.toLocaleDateString(locale(), { month: "short" }).replace(".", ""))}</span></div>`;
+  };
+
+  // Et møde i en liste: kun titel og tid. Klik åbner detaljer med noter.
+  function meetingCard(m, { past = false } = {}) {
+    const k = t("kalender");
     return `
-      <article class="meeting">
-        <div class="date-badge"><span class="day">${d.getDate()}</span><span class="mon">${esc(d.toLocaleDateString(locale(), { month: "short" }).replace(".", ""))}</span></div>
+      <button type="button" class="meeting meeting-click ${past ? "past" : ""}" data-id="${m.id}">
+        ${dateBadge(m)}
         <div class="meeting-body">
           <h3>${esc(m.title)}</h3>
-          <p class="muted">${when}</p>
-          ${m.note ? `<p class="note">${esc(m.note)}</p>` : ""}
+          <p class="muted">${meetingWhen(m)}</p>
         </div>
-        ${actions ? `<div class="meeting-actions">
-          <button class="btn btn-ghost btn-edit" data-id="${m.id}" type="button">${esc(k.edit)}</button>
-          <button class="btn btn-ghost btn-del" data-id="${m.id}" type="button">${esc(k.delete)}</button>
-        </div>` : ""}
-      </article>`;
+        <span class="meeting-more">${m.note ? `<span class="chip">📝 ${esc(k.notes)}</span>` : ""}<span class="chev" aria-hidden="true">›</span></span>
+      </button>`;
+  }
+
+  function openMeetingDetail(id) {
+    const m = findMeeting(id);
+    if (!m) return;
+    const k = t("kalender");
+    const box = $("#modal");
+    box.innerHTML = `
+      <div class="modal-card meeting-detail" role="dialog" aria-modal="true" aria-label="${esc(m.title)}">
+        <div class="detail-head">${dateBadge(m)}<div><h2>${esc(m.title)}</h2><p class="muted">${meetingWhen(m)}</p></div></div>
+        <h3>📝 ${esc(k.notes)}</h3>
+        ${m.note ? `<div class="detail-notes">${esc(m.note)}</div>` : `<p class="muted">${esc(k.noNotes)}</p>`}
+        <div class="form-actions">
+          <button class="btn" type="button" data-edit>✎ ${esc(k.editNotes)}</button>
+          <button class="btn btn-ghost" type="button" data-close>${esc(k.close)}</button>
+        </div>
+      </div>`;
+    const close = () => { box.hidden = true; box.innerHTML = ""; };
+    box.onclick = (e) => { if (e.target === box) close(); };
+    box.onkeydown = (e) => { if (e.key === "Escape") close(); };
+    box.querySelector("[data-close]").addEventListener("click", close);
+    box.querySelector("[data-edit]").addEventListener("click", () => {
+      close();
+      editing = m;
+      flash = null;
+      if (location.hash !== "#kalender") location.hash = "#kalender";
+      renderKalender();
+      const form = $("#create-box");
+      form.scrollIntoView({ behavior: "smooth", block: "start" });
+      form.querySelector("textarea[name=note]").focus();
+    });
+    box.hidden = false;
+    box.querySelector("[data-edit]").focus();
   }
 
   function cleaningNowHtml() {
@@ -552,7 +596,7 @@
     let list;
     if (meetings === null) list = `<p class="muted">${esc(k.loading)}</p>`;
     else if (meetings.length === 0) list = `<p class="muted">${esc(meetingsError ? k.error : k.none)}</p>`;
-    else list = meetings.map((m) => meetingCard(m, { actions: true })).join("");
+    else list = meetings.map((m) => meetingCard(m)).join("");
 
     const today = new Date();
     const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
@@ -565,6 +609,11 @@
       ${flash ? `<p class="flash flash-${flash.type}" role="status">${esc(flash.text)}</p>` : ""}
       <h2>${esc(k.upcoming)}</h2>
       <div class="meetings">${list}</div>
+      ${pastMeetings.length ? `
+      <details class="past-box">
+        <summary>${esc(k.past)} (${pastMeetings.length})</summary>
+        <div class="meetings">${pastMeetings.map((m) => meetingCard(m, { past: true })).join("")}</div>
+      </details>` : ""}
 
       <details class="card" id="create-box" ${open ? "open" : ""}>
         <summary><strong>${ed ? "✎ " + esc(k.editTitle) : "+ " + esc(k.create)}</strong></summary>
@@ -574,11 +623,12 @@
             <label>${esc(k.timeOptional)}<input type="time" name="time" value="${ed && ed.time ? esc(ed.time) : ""}"></label>
           </div>
           <label>${esc(k.mtitle)}<input type="text" name="title" required maxlength="120" value="${esc(ed ? ed.title : k.mtitleDefault)}"></label>
-          <label>${esc(k.note)}<textarea name="note" rows="2" maxlength="1000">${ed && ed.note ? esc(ed.note) : ""}</textarea></label>
+          <label>${esc(k.note)}<textarea name="note" rows="${ed ? 10 : 3}" maxlength="5000">${ed && ed.note ? esc(ed.note) : ""}</textarea></label>
           <label class="${hasCode ? "hidden" : ""}">${esc(k.code)}<input type="password" name="code" autocomplete="off" ${hasCode ? "" : "required"}></label>
           <div class="form-actions">
             <button class="btn" type="submit">${esc(ed ? k.update : k.save)}</button>
-            ${ed ? `<button class="btn btn-ghost" type="button" id="cancel-edit">${esc(k.cancel)}</button>` : ""}
+            ${ed ? `<button class="btn btn-ghost" type="button" id="cancel-edit">${esc(k.cancel)}</button>
+              <button class="btn btn-ghost btn-del" type="button" id="delete-meeting">${esc(k.delete)}</button>` : ""}
           </div>
         </form>
       </details>
@@ -598,16 +648,8 @@
       try { await navigator.clipboard.writeText(icsUrl); } catch { $("#ics-url").select(); }
       e.target.textContent = k.copied;
     });
-    section("kalender").querySelectorAll(".btn-del").forEach((b) => b.addEventListener("click", onDelete));
-    section("kalender").querySelectorAll(".btn-edit").forEach((b) => b.addEventListener("click", () => {
-      editing = meetings.find((m) => String(m.id) === b.dataset.id) || null;
-      flash = null;
-      renderKalender();
-      const box = $("#create-box");
-      box.scrollIntoView({ behavior: "smooth", block: "start" });
-      const timeInput = box.querySelector("input[name=time]");
-      if (editing && !editing.time) timeInput.focus();
-    }));
+    const del = $("#delete-meeting");
+    if (del) del.addEventListener("click", onDelete);
     const cancel = $("#cancel-edit");
     if (cancel) cancel.addEventListener("click", () => { editing = null; renderKalender(); });
   }
@@ -659,19 +701,12 @@
       btn.classList.add("btn-danger");
       return;
     }
-    const code = getCode();
-    if (!code) {
-      const box = $("#create-box");
-      box.open = true;
-      const input = box.querySelector("input[name=code]");
-      input.focus();
-      input.addEventListener("change", () => setCode(input.value), { once: true });
-      flash = null;
-      return;
-    }
+    const input = $("#meeting-form").elements.code;
+    const code = (input && input.value) || getCode();
+    if (!code) { input.focus(); return; }
     try {
-      const { status } = await api("DELETE", `/api/meetings/${btn.dataset.id}`, null, code);
-      if (status === 200) flash = { type: "ok", text: k.deleted };
+      const { status } = await api("DELETE", `/api/meetings/${editing.id}`, null, code);
+      if (status === 200) { setCode(code); flash = { type: "ok", text: k.deleted }; editing = null; }
       else handleError(status);
     } catch { flash = { type: "err", text: k.error }; }
     await loadMeetings();
@@ -708,6 +743,11 @@
     lang = lang === "da" ? "en" : "da";
     try { localStorage.setItem("lang", lang); } catch {}
     renderAll();
+  });
+  // Klik på et møde (i kalenderen eller på forsiden) åbner detaljerne
+  document.addEventListener("click", (e) => {
+    const card = e.target.closest(".meeting-click");
+    if (card) openMeetingDetail(card.dataset.id);
   });
   window.addEventListener("hashchange", () => { showTab(); window.scrollTo(0, 0); });
 

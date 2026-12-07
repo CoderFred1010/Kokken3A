@@ -412,3 +412,30 @@ table.cal { width: 100%; border-collapse: separate; border-spacing: 0 3px; font-
 .room-pick input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
 .modal-card .reset-row { display: flex; gap: 8px; align-items: center; font-weight: 400; }
 .modal-card .reset-row input { width: 18px; height: 18px; flex: none; margin: 0; accent-color: var(--accent); }
+
+/* ---------- Klikbare møder + detaljer ---------- */
+button.meeting {
+  width: 100%; text-align: left; font: inherit; color: var(--text); cursor: pointer;
+  align-items: center; transition: border-color .15s, box-shadow .15s;
+}
+button.meeting:hover, button.meeting:focus-visible { border-color: var(--accent); box-shadow: var(--shadow); }
+.meeting-more { display: flex; align-items: center; gap: 8px; flex: none; }
+.chip { font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+.chev { font-size: 1.4rem; color: var(--muted); line-height: 1; }
+button.meeting.past { opacity: .8; }
+button.meeting.past .date-badge { background: var(--muted); }
+.past-box { margin-top: 12px; }
+.past-box summary { cursor: pointer; color: var(--muted); font-weight: 600; padding: 6px 0; }
+.past-box .meetings { margin-top: 8px; }
+.meeting-detail { width: min(560px, 100%); display: grid; gap: 10px; }
+.detail-head { display: flex; gap: 14px; align-items: center; }
+.detail-head h2 { margin: 0; }
+.detail-head p { margin: 2px 0 0; }
+.meeting-detail h3 { margin: 6px 0 0; }
+.detail-notes {
+  white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 10px; padding: 12px 14px; max-height: 50vh; overflow: auto; line-height: 1.5;
+}
+
+.past-box summary::before { content: "▸ "; }
+.past-box[open] summary::before { content: "▾ "; }

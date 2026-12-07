@@ -24,7 +24,7 @@ async function readMeeting(request) {
   const date = String(body.date || "");
   const time = String(body.time || "").trim() || null;
   const title = String(body.title || "").trim().slice(0, 120);
-  const note = String(body.note || "").trim().slice(0, 1000) || null;
+  const note = String(body.note || "").trim().slice(0, 5000) || null;
   if (!DATE_RE.test(date) || (time && !TIME_RE.test(time)) || !title) return null;
   return { date, time, title, note };
 }
