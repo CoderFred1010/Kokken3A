@@ -74,6 +74,12 @@ function validateWeeks(body) {
   return out;
 }
 
+// Pauseuger: liste af ugers mandage, "YYYY-MM-DD"
+function validatePauses(body) {
+  if (!Array.isArray(body) || body.length > 500 || !body.every((d) => typeof d === "string" && DATE_RE.test(d))) return null;
+  return [...new Set(body)].sort();
+}
+
 function icsEscape(s) {
   return String(s ?? "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 }
@@ -175,12 +181,13 @@ export default {
         return json(out);
       }
 
-      const setting = path.match(/^\/api\/settings\/(fridges|groups|weeks)$/);
+      const setting = path.match(/^\/api\/settings\/(fridges|groups|weeks|pauses)$/);
       if (setting && request.method === "PUT") {
         if (!checkCode(request, env)) return json({ error: "wrong_code" }, 401);
         const body = await request.json().catch(() => null);
         const key = setting[1];
-        const value = key === "fridges" ? validateFridges(body) : key === "groups" ? validateGroups(body) : validateWeeks(body);
+        const validators = { fridges: validateFridges, groups: validateGroups, weeks: validateWeeks, pauses: validatePauses };
+        const value = validators[key](body);
         if (!value) return json({ error: "invalid_input" }, 400);
         await env.DB.prepare(
           "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, datetime('now')) " +

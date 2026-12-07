@@ -36,8 +36,24 @@
   // ---------- Rengøringsrotation ----------
   const CL = C.cleaning;
   const anchor = parseYMD(CL.anchorMonday);
-  const pauses = CL.pauses.map(([a, b]) => [parseYMD(a), parseYMD(b)]);
-  const isPaused = (monday) => pauses.some(([a, b]) => monday >= a && monday <= b);
+  const toKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  // Standardpauser fra content.js (perioder) omsat til en liste af mandage.
+  function defaultPauses() {
+    const out = [];
+    for (const [a, b] of CL.pauses) {
+      for (let w = mondayOf(parseYMD(a)); w <= parseYMD(b); w = addDays(w, 7)) out.push(toKey(w));
+    }
+    return out;
+  }
+  // Pauser kan rettes fra siden (settings.pauses); ellers bruges standarden.
+  let pauseCache = { src: undefined, set: null };
+  function pauseSet() {
+    const src = settings.pauses;
+    if (pauseCache.set && pauseCache.src === src) return pauseCache.set;
+    pauseCache = { src, set: new Set(src || defaultPauses()) };
+    return pauseCache.set;
+  }
+  const isPaused = (monday) => pauseSet().has(toKey(monday));
 
   // Returnerer gruppe-index (0-baseret), -1 ved pause, null før start.
   function groupForWeek(monday) {
@@ -310,7 +326,7 @@
         : gi === null ? ""
         : `<div class="wk-group">${esc(ui.group)} ${gi + 1}${swapped ? ` <span class="wk-swapped">⇄ ${esc(r.swapped)}</span>` : ""}</div>
            <div class="wk-rooms">${esc(weekRoomsLabel(w, gi))}</div>`;
-      const editable = gi !== -1 && gi !== null;
+      const editable = gi !== null;
       cards.push(`<div class="wk-card ${cls} ${i === 0 ? "current" : ""} ${swapped ? "is-swapped" : ""}">
           <div class="wk-top"><span class="wk-label">${esc(label)}</span>${i < 2 ? `<span class="wk-num">${esc(ui.week)} ${isoWeek(w)}</span>` : ""}</div>
           ${body}
@@ -391,11 +407,35 @@
   }
 
   // Ret hvem der gør rent i én bestemt uge (fx når to bytter). Gruppen ændres ikke.
+  // Sæt en uge på pause eller ophæv pausen. Rotationen springer pauseuger over.
+  async function savePause(key, paused, code) {
+    const set = new Set(pauseSet());
+    paused ? set.add(key) : set.delete(key);
+    const cutoff = ymd(addDays(new Date(), -365)); // ryd pauser over et år gamle
+    const list = [...set].filter((k) => k >= cutoff).sort();
+    const res = await api("PUT", "/api/settings/pauses", list, code);
+    if (res.status === 200) settings.pauses = res.data;
+    return res.status;
+  }
+
   function openWeekEditor(key) {
     const r = CL[lang];
     const ui = t("ui");
     const w = parseYMD(key);
     const gi = groupForWeek(w);
+    const dates = `${fmtShort(w)} – ${fmtShort(addDays(w, 6))}`;
+
+    if (gi === -1) {
+      // Ugen er på pause: tilbyd at ophæve den
+      openEditor({
+        title: `${ui.week} ${isoWeek(w)} · ${r.paused}`,
+        body: `<p class="muted small-note">${esc(r.pausedHelp)} (${esc(dates)})</p>
+          <label class="reset-row"><input type="checkbox" name="unpause" required> ${esc(r.unpauseWeek)}</label>`,
+        save: (form, code) => savePause(key, false, code),
+      });
+      return;
+    }
+
     const current = weekRooms(w, gi);
     const usual = groups()[gi].rooms.filter((n) => !(groups()[gi].inactive || []).includes(n));
     openEditor({
@@ -406,8 +446,21 @@
           ${C.rooms.map((n) => `<label class="room-pick ${usual.includes(n) ? "usual" : ""}"><input type="checkbox" name="room" value="${n}" ${current.includes(n) ? "checked" : ""}><span>${n}</span></label>`).join("")}
         </fieldset>
         <p class="muted small-note">${esc(r.usualMembers)}: ${esc(usual.join(", "))}</p>
-        ${weekOverride(w) ? `<label class="reset-row"><input type="checkbox" name="reset"> ${esc(r.resetWeek)}</label>` : ""}`,
+        ${weekOverride(w) ? `<label class="reset-row"><input type="checkbox" name="reset"> ${esc(r.resetWeek)}</label>` : ""}
+        <label class="reset-row pause-row"><input type="checkbox" name="pause"> ⏸ ${esc(r.pauseWeek)}</label>
+        <p class="muted small-note">${esc(r.pauseHelp)}</p>`,
       async save(form, code) {
+        if (form.get("pause")) {
+          const status = await savePause(key, true, code);
+          // En evt. bytning for ugen giver ikke mening længere
+          if (status === 200 && weekOverride(w)) {
+            const all = { ...(settings.weeks || {}) };
+            delete all[key];
+            const res = await api("PUT", "/api/settings/weeks", all, code);
+            if (res.status === 200) settings.weeks = res.data;
+          }
+          return status;
+        }
         const all = { ...(settings.weeks || {}) };
         const rooms = form.getAll("room").map(Number);
         const same = rooms.length === usual.length && rooms.every((n) => usual.includes(n));

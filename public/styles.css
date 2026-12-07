@@ -439,3 +439,4 @@ button.meeting.past .date-badge { background: var(--muted); }
 
 .past-box summary::before { content: "▸ "; }
 .past-box[open] summary::before { content: "▾ "; }
+.modal-card .pause-row { margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--border); }
