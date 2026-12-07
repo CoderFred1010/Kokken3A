@@ -77,7 +77,7 @@ window.CONTENT = {
     da: {
       title: "Rengøring",
       intro: "Én gruppe gør køkkenet rent hver uge – hele listen, ikke kun gulvet. Mød op, ellers bliver det meldt til beboerrådet.",
-      thisWeek: "Denne uge",
+      thisWeek: "Denne uge", nextWeek: "Næste uge", showMore: "Vis flere uger", noCleaning: "Ingen rengøring",
       schedule: "Rengøringskalender",
       weekNow: "Vi er i uge",
       prev: "Forrige måned", next: "Næste måned", today: "I dag",
@@ -98,7 +98,7 @@ window.CONTENT = {
     en: {
       title: "Cleaning",
       intro: "One group cleans the kitchen each week – the whole list, not just the floor. Show up, or it will be reported to the residence council.",
-      thisWeek: "This week",
+      thisWeek: "This week", nextWeek: "Next week", showMore: "Show more weeks", noCleaning: "No cleaning",
       schedule: "Cleaning calendar",
       weekNow: "We are in week",
       prev: "Previous month", next: "Next month", today: "Today",

@@ -202,15 +202,15 @@
       <h1>${esc(h.title)}</h1>
       <p class="lead">${esc(h.intro)}</p>
       <div class="two-col">
-        <div class="card highlight">
-          <h2>📅 ${esc(h.nextMeeting)}</h2>
-          ${next}
-          <a class="btn" href="#kalender">${esc(h.seeCalendar)} →</a>
-        </div>
         <div class="card">
           <h2>🧽 ${esc(h.cleaningNow)}</h2>
           ${cleaningNowHtml()}
           <a class="btn btn-ghost" href="#rengoering">${esc(h.seeCleaning)} →</a>
+        </div>
+        <div class="card highlight">
+          <h2>📅 ${esc(h.nextMeeting)}</h2>
+          ${next}
+          <a class="btn" href="#kalender">${esc(h.seeCalendar)} →</a>
         </div>
       </div>
       ${C.hjem.contacts.length ? `
@@ -225,57 +225,44 @@
       </div>`;
   }
 
-  let calOffset = 0; // måneder fra i dag i rengøringskalenderen
+  let weeksShown = 12; // antal uger i rengøringsoversigten
 
   function renderRengoering() {
     const r = CL[lang];
     const ui = t("ui");
     const G = groups();
-    const today = new Date();
-    const monday = mondayOf(today);
-    const gi = groupForWeek(monday);
+    const monday = mondayOf(new Date());
 
-    let banner;
-    if (gi === -1) {
-      const back = nextActiveMonday(monday);
-      banner = `<div class="now-banner paused">
-          <div class="now-week">${esc(r.weekNow)} ${isoWeek(monday)}</div>
-          <div class="now-group">${esc(r.paused)} 🎄</div>
-          <div class="muted">${esc(t("hjem").resumes)}: ${esc(ui.week)} ${isoWeek(back)} – ${esc(ui.group)} ${groupForWeek(back) + 1}</div>
-        </div>`;
-    } else if (gi !== null) {
-      banner = `<div class="now-banner g${gi + 1}">
-          <div class="now-week">${esc(r.weekNow)} ${isoWeek(monday)}</div>
-          <div class="now-group"><span class="group-badge g${gi + 1}">${esc(ui.group)} ${gi + 1}</span></div>
-          <div class="muted">${esc(ui.room)}: ${esc(roomsLabel(G[gi]))} · ${esc(fmtShort(monday))} – ${esc(fmtShort(addDays(monday, 6)))}</div>
-        </div>`;
-    } else banner = "";
+    // Én boks pr. uge: denne uge, næste uge, osv.
+    const cards = [];
+    for (let i = 0; i < weeksShown; i++) {
+      const w = addDays(monday, 7 * i);
+      const gi = groupForWeek(w);
+      const label = i === 0 ? r.thisWeek : i === 1 ? r.nextWeek : `${ui.week} ${isoWeek(w)}`;
+      const cls = gi === -1 ? "paused" : gi === null ? "" : `g${gi + 1}`;
+      const body = gi === -1
+        ? `<div class="wk-group">${esc(r.paused)} 🎄</div><div class="wk-rooms">${esc(r.noCleaning)}</div>`
+        : gi === null ? ""
+        : `<div class="wk-group">${esc(ui.group)} ${gi + 1}</div><div class="wk-rooms">${esc(roomsLabel(G[gi]))}</div>`;
+      cards.push(`<div class="wk-card ${cls} ${i === 0 ? "current" : ""}">
+          <div class="wk-top"><span class="wk-label">${esc(label)}</span>${i < 2 ? `<span class="wk-num">${esc(ui.week)} ${isoWeek(w)}</span>` : ""}</div>
+          ${body}
+          <div class="wk-dates">${esc(fmtShort(w))} – ${esc(fmtShort(addDays(w, 6)))}</div>
+        </div>`);
+    }
 
     const done = new Set(store.get("checklist", []));
     let total = 0;
     CL.checklistSections.forEach((s) => (total += s.items.length));
 
-    const months = [0, 1].map((i) => new Date(today.getFullYear(), today.getMonth() + calOffset + i, 1));
-
     section("rengoering").innerHTML = `
       <h1>${esc(r.title)}</h1>
       <p class="lead">${esc(r.intro)}</p>
-      ${banner}
 
       <div class="card">
-        <div class="cal-head">
-          <h2>${esc(r.schedule)}</h2>
-          <div class="cal-nav">
-            <button class="btn btn-ghost" type="button" id="cal-prev" aria-label="${esc(r.prev)}">‹</button>
-            ${calOffset !== 0 ? `<button class="btn btn-ghost" type="button" id="cal-today">${esc(r.today)}</button>` : ""}
-            <button class="btn btn-ghost" type="button" id="cal-next" aria-label="${esc(r.next)}">›</button>
-          </div>
-        </div>
-        <div class="months">${months.map((m) => monthHtml(m, today)).join("")}</div>
-        <div class="legend">
-          ${G.map((g, i) => `<span class="legend-item"><span class="swatch g${i + 1}"></span>${esc(ui.group)} ${i + 1}</span>`).join("")}
-          <span class="legend-item"><span class="swatch paused"></span>${esc(r.paused)}</span>
-        </div>
+        <h2>${esc(r.schedule)}</h2>
+        <div class="wk-grid">${cards.join("")}</div>
+        <button class="btn btn-ghost" type="button" id="wk-more">${esc(r.showMore)}</button>
       </div>
 
       <div class="card">
@@ -319,10 +306,7 @@
       })
     );
     $("#cl-reset").addEventListener("click", () => { store.set("checklist", []); renderRengoering(); });
-    $("#cal-prev").addEventListener("click", () => { calOffset--; renderRengoering(); });
-    $("#cal-next").addEventListener("click", () => { calOffset++; renderRengoering(); });
-    const tb = $("#cal-today");
-    if (tb) tb.addEventListener("click", () => { calOffset = 0; renderRengoering(); });
+    $("#wk-more").addEventListener("click", () => { weeksShown += 12; renderRengoering(); });
     $("#edit-groups").addEventListener("click", openGroupEditor);
     $("#group-search").addEventListener("input", (e) => {
       const q = e.target.value.trim();
@@ -335,40 +319,6 @@
       });
       $("#group-result").textContent = !q ? "" : found >= 0 ? `${r.yourGroup} ${found + 1}.` : q.length >= 2 ? r.noGroup : "";
     });
-  }
-
-  // Én måned som kalender: en række pr. uge, farvet efter gruppen der gør rent.
-  function monthHtml(first, today) {
-    const ui = t("ui");
-    const r = CL[lang];
-    const title = first.toLocaleDateString(locale(), { month: "long", year: "numeric" });
-    const dayNames = [];
-    for (let i = 0; i < 7; i++) dayNames.push(addDays(new Date(2024, 0, 1), i).toLocaleDateString(locale(), { weekday: "short" }).replace(".", "").slice(0, 2));
-    const thisMonday = mondayOf(today).getTime();
-    const todayKey = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-
-    let rows = "";
-    for (let w = mondayOf(first); w.getMonth() === first.getMonth() || w < first; w = addDays(w, 7)) {
-      const gi = groupForWeek(w);
-      const cls = gi === -1 ? "paused" : gi === null ? "" : `g${gi + 1}`;
-      const label = gi === -1 ? r.paused : gi === null ? "" : `${ui.group[0]}${gi + 1}`;
-      const days = [];
-      for (let d = 0; d < 7; d++) {
-        const day = addDays(w, d);
-        const out = day.getMonth() !== first.getMonth();
-        const isToday = day.getTime() === todayKey;
-        days.push(`<td class="${out ? "out" : ""} ${isToday ? "today" : ""}">${day.getDate()}</td>`);
-      }
-      rows += `<tr class="wk-row ${cls} ${w.getTime() === thisMonday ? "current" : ""}">
-          <th scope="row"><span class="wk-no">${isoWeek(w)}</span><span class="wk-grp">${esc(label)}</span></th>${days.join("")}</tr>`;
-    }
-    return `<div class="month">
-        <h3>${esc(title)}</h3>
-        <table class="cal">
-          <thead><tr><th>${esc(ui.week)}</th>${dayNames.map((d) => `<th>${esc(d)}</th>`).join("")}</tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>`;
   }
 
   function openGroupEditor() {
