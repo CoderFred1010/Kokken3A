@@ -60,6 +60,18 @@
   // ---------- Indstillinger der kan rettes (køleskab, grupper) ----------
   const settings = {};
   const groups = () => settings.groups || CL.groups;
+  const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const weekOverride = (monday) => (settings.weeks || {})[ymd(monday)] || null;
+  // Hvem gør rent i en given uge: en evt. bytning, ellers gruppens aktive medlemmer.
+  function weekRooms(monday, gi) {
+    const o = weekOverride(monday);
+    if (o) return o.rooms;
+    const g = groups()[gi];
+    return g.rooms.filter((n) => !(g.inactive || []).includes(n));
+  }
+  function weekRoomsLabel(monday, gi) {
+    return weekOverride(monday) ? weekRooms(monday, gi).join(", ") : roomsLabel(groups()[gi]);
+  }
   const fridgeData = () => settings.fridges || { fridges: C.koeleskab.fridges, extraFreezer: C.koeleskab.extraFreezer };
 
   async function loadSettings() {
@@ -91,7 +103,15 @@
         </form>`;
       const form = box.querySelector("form");
       // Behold det brugeren skrev, hvis vinduet tegnes igen efter en fejl
-      if (keep) for (const [name, val] of keep) { const el = form.elements[name]; if (el && name !== "code") el.value = val; }
+      if (keep) {
+        const vals = {};
+        for (const [n, v] of keep) (vals[n] = vals[n] || []).push(String(v));
+        for (const el of form.elements) {
+          if (!el.name || el.name === "code") continue;
+          if (el.type === "checkbox") el.checked = (vals[el.name] || []).includes(el.value);
+          else if (vals[el.name]) el.value = vals[el.name][0];
+        }
+      }
       box.querySelector("[data-close]").addEventListener("click", close);
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -187,7 +207,7 @@
     }
     if (gi === null) return "";
     return `<p class="big-line"><span class="group-badge g${gi + 1}">${esc(ui.group)} ${gi + 1}</span></p>
-      <p class="muted">${esc(ui.room)}: ${esc(roomsLabel(groups()[gi]))} · ${esc(ui.week)} ${isoWeek(monday)}</p>`;
+      <p class="muted">${esc(ui.room)}: ${esc(weekRoomsLabel(monday, gi))} · ${esc(ui.week)} ${isoWeek(monday)}</p>`;
   }
 
   function renderHjem() {
@@ -240,14 +260,18 @@
       const gi = groupForWeek(w);
       const label = i === 0 ? r.thisWeek : i === 1 ? r.nextWeek : `${ui.week} ${isoWeek(w)}`;
       const cls = gi === -1 ? "paused" : gi === null ? "" : `g${gi + 1}`;
+      const swapped = !!weekOverride(w);
       const body = gi === -1
         ? `<div class="wk-group">${esc(r.paused)} 🎄</div><div class="wk-rooms">${esc(r.noCleaning)}</div>`
         : gi === null ? ""
-        : `<div class="wk-group">${esc(ui.group)} ${gi + 1}</div><div class="wk-rooms">${esc(roomsLabel(G[gi]))}</div>`;
-      cards.push(`<div class="wk-card ${cls} ${i === 0 ? "current" : ""}">
+        : `<div class="wk-group">${esc(ui.group)} ${gi + 1}${swapped ? ` <span class="wk-swapped">⇄ ${esc(r.swapped)}</span>` : ""}</div>
+           <div class="wk-rooms">${esc(weekRoomsLabel(w, gi))}</div>`;
+      const editable = gi !== -1 && gi !== null;
+      cards.push(`<div class="wk-card ${cls} ${i === 0 ? "current" : ""} ${swapped ? "is-swapped" : ""}">
           <div class="wk-top"><span class="wk-label">${esc(label)}</span>${i < 2 ? `<span class="wk-num">${esc(ui.week)} ${isoWeek(w)}</span>` : ""}</div>
           ${body}
           <div class="wk-dates">${esc(fmtShort(w))} – ${esc(fmtShort(addDays(w, 6)))}</div>
+          ${editable ? `<button type="button" class="wk-edit" data-week="${ymd(w)}" title="${esc(r.editWeek)}" aria-label="${esc(r.editWeek)}: ${esc(ui.week)} ${isoWeek(w)}">✎</button>` : ""}
         </div>`);
     }
 
@@ -307,6 +331,7 @@
     );
     $("#cl-reset").addEventListener("click", () => { store.set("checklist", []); renderRengoering(); });
     $("#wk-more").addEventListener("click", () => { weeksShown += 12; renderRengoering(); });
+    section("rengoering").querySelectorAll(".wk-edit").forEach((b) => b.addEventListener("click", () => openWeekEditor(b.dataset.week)));
     $("#edit-groups").addEventListener("click", openGroupEditor);
     $("#group-search").addEventListener("input", (e) => {
       const q = e.target.value.trim();
@@ -318,6 +343,39 @@
         if (hit && found === -1) found = i;
       });
       $("#group-result").textContent = !q ? "" : found >= 0 ? `${r.yourGroup} ${found + 1}.` : q.length >= 2 ? r.noGroup : "";
+    });
+  }
+
+  // Ret hvem der gør rent i én bestemt uge (fx når to bytter). Gruppen ændres ikke.
+  function openWeekEditor(key) {
+    const r = CL[lang];
+    const ui = t("ui");
+    const w = parseYMD(key);
+    const gi = groupForWeek(w);
+    const current = weekRooms(w, gi);
+    const usual = groups()[gi].rooms.filter((n) => !(groups()[gi].inactive || []).includes(n));
+    openEditor({
+      title: `${ui.week} ${isoWeek(w)} · ${ui.group} ${gi + 1}`,
+      body: `<p class="muted small-note">${esc(r.weekHelp)} (${esc(fmtShort(w))} – ${esc(fmtShort(addDays(w, 6)))})</p>
+        <fieldset class="room-picks">
+          <legend>${esc(r.whoCleans)}</legend>
+          ${C.rooms.map((n) => `<label class="room-pick ${usual.includes(n) ? "usual" : ""}"><input type="checkbox" name="room" value="${n}" ${current.includes(n) ? "checked" : ""}><span>${n}</span></label>`).join("")}
+        </fieldset>
+        <p class="muted small-note">${esc(r.usualMembers)}: ${esc(usual.join(", "))}</p>
+        ${weekOverride(w) ? `<label class="reset-row"><input type="checkbox" name="reset"> ${esc(r.resetWeek)}</label>` : ""}`,
+      async save(form, code) {
+        const all = { ...(settings.weeks || {}) };
+        const rooms = form.getAll("room").map(Number);
+        const same = rooms.length === usual.length && rooms.every((n) => usual.includes(n));
+        if (form.get("reset") || same) delete all[key];
+        else all[key] = { rooms: rooms.sort((a, b) => a - b) };
+        // Ryd gamle bytninger (mere end et halvt år tilbage)
+        const cutoff = ymd(addDays(new Date(), -183));
+        for (const k of Object.keys(all)) if (k < cutoff) delete all[k];
+        const res = await api("PUT", "/api/settings/weeks", all, code);
+        if (res.status === 200) settings.weeks = res.data;
+        return res.status;
+      },
     });
   }
 

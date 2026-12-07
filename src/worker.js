@@ -61,6 +61,19 @@ function validateGroups(body) {
   return groups;
 }
 
+// Bytninger: { "YYYY-MM-DD" (ugens mandag): { rooms: [værelser] } }
+function validateWeeks(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const entries = Object.entries(body);
+  if (entries.length > 300) return null;
+  const out = {};
+  for (const [k, v] of entries) {
+    if (!DATE_RE.test(k) || !v || !Array.isArray(v.rooms) || v.rooms.length > 30 || !v.rooms.every(isRoom)) return null;
+    out[k] = { rooms: v.rooms };
+  }
+  return out;
+}
+
 function icsEscape(s) {
   return String(s ?? "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 }
@@ -162,12 +175,12 @@ export default {
         return json(out);
       }
 
-      const setting = path.match(/^\/api\/settings\/(fridges|groups)$/);
+      const setting = path.match(/^\/api\/settings\/(fridges|groups|weeks)$/);
       if (setting && request.method === "PUT") {
         if (!checkCode(request, env)) return json({ error: "wrong_code" }, 401);
         const body = await request.json().catch(() => null);
         const key = setting[1];
-        const value = key === "fridges" ? validateFridges(body) : validateGroups(body);
+        const value = key === "fridges" ? validateFridges(body) : key === "groups" ? validateGroups(body) : validateWeeks(body);
         if (!value) return json({ error: "invalid_input" }, 400);
         await env.DB.prepare(
           "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, datetime('now')) " +

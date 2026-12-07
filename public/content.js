@@ -77,7 +77,7 @@ window.CONTENT = {
     da: {
       title: "Rengøring",
       intro: "Én gruppe gør køkkenet rent hver uge – hele listen, ikke kun gulvet. Mød op, ellers bliver det meldt til beboerrådet.",
-      thisWeek: "Denne uge", nextWeek: "Næste uge", showMore: "Vis flere uger", noCleaning: "Ingen rengøring",
+      thisWeek: "Denne uge", nextWeek: "Næste uge", swapped: "Byttet", editWeek: "Ret hvem der gør rent", whoCleans: "Hvem gør rent denne uge?", usualMembers: "Gruppens faste medlemmer", resetWeek: "Nulstil til gruppens faste medlemmer", weekHelp: "Byt med nogen? Sæt flueben ved dem, der gør rent i denne uge. Gruppen og rotationen ændres ikke.", showMore: "Vis flere uger", noCleaning: "Ingen rengøring",
       schedule: "Rengøringskalender",
       weekNow: "Vi er i uge",
       prev: "Forrige måned", next: "Næste måned", today: "I dag",
@@ -98,7 +98,7 @@ window.CONTENT = {
     en: {
       title: "Cleaning",
       intro: "One group cleans the kitchen each week – the whole list, not just the floor. Show up, or it will be reported to the residence council.",
-      thisWeek: "This week", nextWeek: "Next week", showMore: "Show more weeks", noCleaning: "No cleaning",
+      thisWeek: "This week", nextWeek: "Next week", swapped: "Swapped", editWeek: "Change who cleans", whoCleans: "Who cleans this week?", usualMembers: "The group's regular members", resetWeek: "Reset to the group's regular members", weekHelp: "Swapping with someone? Tick the people cleaning this week. The group and rotation stay the same.", showMore: "Show more weeks", noCleaning: "No cleaning",
       schedule: "Cleaning calendar",
       weekNow: "We are in week",
       prev: "Previous month", next: "Next month", today: "Today",
