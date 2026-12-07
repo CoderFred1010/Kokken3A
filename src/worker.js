@@ -29,6 +29,38 @@ async function readMeeting(request) {
   return { date, time, title, note };
 }
 
+const isRoom = (v) => Number.isInteger(v) && v >= 100 && v <= 999;
+
+// En plads er et værelsesnummer, "shared" (fælles) eller null (tom).
+function validSlot(v) {
+  return v === null || v === "shared" || isRoom(v);
+}
+
+function validateFridges(body) {
+  if (!body || !Array.isArray(body.fridges) || !Array.isArray(body.extraFreezer)) return null;
+  if (body.fridges.length > 10 || body.extraFreezer.length > 20) return null;
+  const fridges = [];
+  for (const f of body.fridges) {
+    if (!f || !Array.isArray(f.shelves) || !Array.isArray(f.freezer)) return null;
+    if (f.shelves.length > 12 || f.freezer.length > 12) return null;
+    if (![...f.shelves, ...f.freezer].every(validSlot)) return null;
+    fridges.push({ shelves: f.shelves, freezer: f.freezer });
+  }
+  if (!body.extraFreezer.every(validSlot)) return null;
+  return { fridges, extraFreezer: body.extraFreezer };
+}
+
+function validateGroups(body) {
+  if (!Array.isArray(body) || body.length < 1 || body.length > 12) return null;
+  const groups = [];
+  for (const g of body) {
+    if (!g || !Array.isArray(g.rooms) || g.rooms.length > 30 || !g.rooms.every(isRoom)) return null;
+    const inactive = Array.isArray(g.inactive) ? g.inactive.filter((r) => g.rooms.includes(r)) : [];
+    groups.push({ rooms: g.rooms, inactive });
+  }
+  return groups;
+}
+
 function icsEscape(s) {
   return String(s ?? "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 }
@@ -118,6 +150,30 @@ export default {
         if (!checkCode(request, env)) return json({ error: "wrong_code" }, 401);
         await env.DB.prepare("DELETE FROM meetings WHERE id = ?").bind(Number(one[1])).run();
         return json({ ok: true });
+      }
+
+      // Indstillinger (køleskabsfordeling og rengøringsgrupper)
+      if (path === "/api/settings" && request.method === "GET") {
+        const { results } = await env.DB.prepare("SELECT key, value FROM settings").all();
+        const out = {};
+        for (const r of results) {
+          try { out[r.key] = JSON.parse(r.value); } catch {}
+        }
+        return json(out);
+      }
+
+      const setting = path.match(/^\/api\/settings\/(fridges|groups)$/);
+      if (setting && request.method === "PUT") {
+        if (!checkCode(request, env)) return json({ error: "wrong_code" }, 401);
+        const body = await request.json().catch(() => null);
+        const key = setting[1];
+        const value = key === "fridges" ? validateFridges(body) : validateGroups(body);
+        if (!value) return json({ error: "invalid_input" }, 400);
+        await env.DB.prepare(
+          "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, datetime('now')) " +
+          "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+        ).bind(key, JSON.stringify(value)).run();
+        return json(value);
       }
 
       // Kalender-abonnement til telefonen

@@ -45,7 +45,7 @@
     if (isPaused(monday)) return -1;
     let count = 0;
     for (let w = new Date(anchor); w < monday; w = addDays(w, 7)) if (!isPaused(w)) count++;
-    return count % CL.groups.length;
+    return count % groups().length;
   }
   function nextActiveMonday(from) {
     let w = mondayOf(from);
@@ -55,6 +55,68 @@
   function roomsLabel(g) {
     const inactive = g.inactive || [];
     return g.rooms.map((r) => (inactive.includes(r) ? `(${r})` : String(r))).join(", ");
+  }
+
+  // ---------- Indstillinger der kan rettes (køleskab, grupper) ----------
+  const settings = {};
+  const groups = () => settings.groups || CL.groups;
+  const fridgeData = () => settings.fridges || { fridges: C.koeleskab.fridges, extraFreezer: C.koeleskab.extraFreezer };
+
+  async function loadSettings() {
+    try {
+      const res = await fetch("/api/settings");
+      if (res.ok) Object.assign(settings, await res.json());
+    } catch {}
+    renderHjem();
+    renderRengoering();
+    renderKoeleskab();
+  }
+
+  // Fælles redigeringsvindue med køkkenkode. save(form, code) returnerer HTTP-status.
+  function openEditor({ title, body, save }) {
+    const k = t("kalender");
+    const box = $("#modal");
+    const draw = (error, keep) => {
+      const hasCode = !!getCode();
+      box.innerHTML = `
+        <form class="modal-card form" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+          <h2>${esc(title)}</h2>
+          ${error ? `<p class="flash flash-err">${esc(error)}</p>` : ""}
+          ${body}
+          ${hasCode ? "" : `<label>${esc(k.code)}<input type="password" name="code" autocomplete="off" required></label>`}
+          <div class="form-actions">
+            <button class="btn" type="submit">${esc(k.update)}</button>
+            <button class="btn btn-ghost" type="button" data-close>${esc(k.cancel)}</button>
+          </div>
+        </form>`;
+      const form = box.querySelector("form");
+      // Behold det brugeren skrev, hvis vinduet tegnes igen efter en fejl
+      if (keep) for (const [name, val] of keep) { const el = form.elements[name]; if (el && name !== "code") el.value = val; }
+      box.querySelector("[data-close]").addEventListener("click", close);
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const code = String(fd.get("code") || "") || getCode();
+        form.querySelector("button[type=submit]").disabled = true;
+        let status = 0;
+        try { status = await save(fd, code); } catch {}
+        if (status === 200) {
+          setCode(code);
+          close();
+          renderHjem(); renderRengoering(); renderKoeleskab();
+          return;
+        }
+        if (status === 401) clearCode();
+        draw(status === 401 ? k.wrongCode : status === 400 ? k.invalid : k.error, [...fd.entries()]);
+      });
+      const first = error === 401 || (error && !getCode()) ? form.elements.code : form.querySelector("input, select");
+      if (first) first.focus();
+    };
+    const close = () => { box.hidden = true; box.innerHTML = ""; };
+    box.onclick = (e) => { if (e.target === box) close(); };
+    box.onkeydown = (e) => { if (e.key === "Escape") close(); };
+    box.hidden = false;
+    draw();
   }
 
   // ---------- Møder (API) ----------
@@ -125,7 +187,7 @@
     }
     if (gi === null) return "";
     return `<p class="big-line"><span class="group-badge g${gi + 1}">${esc(ui.group)} ${gi + 1}</span></p>
-      <p class="muted">${esc(ui.room)}: ${esc(roomsLabel(CL.groups[gi]))} · ${esc(ui.week)} ${isoWeek(monday)}</p>`;
+      <p class="muted">${esc(ui.room)}: ${esc(roomsLabel(groups()[gi]))} · ${esc(ui.week)} ${isoWeek(monday)}</p>`;
   }
 
   function renderHjem() {
@@ -163,46 +225,70 @@
       </div>`;
   }
 
+  let calOffset = 0; // måneder fra i dag i rengøringskalenderen
+
   function renderRengoering() {
     const r = CL[lang];
     const ui = t("ui");
-    const monday = mondayOf(new Date());
+    const G = groups();
+    const today = new Date();
+    const monday = mondayOf(today);
+    const gi = groupForWeek(monday);
 
-    // Kommende 8 uger
-    const weeks = [];
-    for (let i = 0; i < 8; i++) {
-      const w = addDays(monday, 7 * i);
-      weeks.push({ w, gi: groupForWeek(w) });
-    }
+    let banner;
+    if (gi === -1) {
+      const back = nextActiveMonday(monday);
+      banner = `<div class="now-banner paused">
+          <div class="now-week">${esc(r.weekNow)} ${isoWeek(monday)}</div>
+          <div class="now-group">${esc(r.paused)} 🎄</div>
+          <div class="muted">${esc(t("hjem").resumes)}: ${esc(ui.week)} ${isoWeek(back)} – ${esc(ui.group)} ${groupForWeek(back) + 1}</div>
+        </div>`;
+    } else if (gi !== null) {
+      banner = `<div class="now-banner g${gi + 1}">
+          <div class="now-week">${esc(r.weekNow)} ${isoWeek(monday)}</div>
+          <div class="now-group"><span class="group-badge g${gi + 1}">${esc(ui.group)} ${gi + 1}</span></div>
+          <div class="muted">${esc(ui.room)}: ${esc(roomsLabel(G[gi]))} · ${esc(fmtShort(monday))} – ${esc(fmtShort(addDays(monday, 6)))}</div>
+        </div>`;
+    } else banner = "";
+
     const done = new Set(store.get("checklist", []));
     let total = 0;
     CL.checklistSections.forEach((s) => (total += s.items.length));
 
+    const months = [0, 1].map((i) => new Date(today.getFullYear(), today.getMonth() + calOffset + i, 1));
+
     section("rengoering").innerHTML = `
       <h1>${esc(r.title)}</h1>
       <p class="lead">${esc(r.intro)}</p>
+      ${banner}
 
       <div class="card">
-        <h2>${esc(r.schedule)}</h2>
-        <ol class="weeks">
-          ${weeks.map(({ w, gi }, i) => `
-            <li class="${i === 0 ? "current" : ""} ${gi === -1 ? "paused" : ""}">
-              <span class="wk">${esc(ui.week)} ${isoWeek(w)}</span>
-              <span class="muted dates">${esc(fmtShort(w))} – ${esc(fmtShort(addDays(w, 6)))}</span>
-              ${gi === -1 ? `<span class="muted">${esc(r.paused)}</span>`
-                : gi === null ? "" : `<span class="group-badge g${gi + 1}">${esc(ui.group)} ${gi + 1}</span>`}
-            </li>`).join("")}
-        </ol>
+        <div class="cal-head">
+          <h2>${esc(r.schedule)}</h2>
+          <div class="cal-nav">
+            <button class="btn btn-ghost" type="button" id="cal-prev" aria-label="${esc(r.prev)}">‹</button>
+            ${calOffset !== 0 ? `<button class="btn btn-ghost" type="button" id="cal-today">${esc(r.today)}</button>` : ""}
+            <button class="btn btn-ghost" type="button" id="cal-next" aria-label="${esc(r.next)}">›</button>
+          </div>
+        </div>
+        <div class="months">${months.map((m) => monthHtml(m, today)).join("")}</div>
+        <div class="legend">
+          ${G.map((g, i) => `<span class="legend-item"><span class="swatch g${i + 1}"></span>${esc(ui.group)} ${i + 1}</span>`).join("")}
+          <span class="legend-item"><span class="swatch paused"></span>${esc(r.paused)}</span>
+        </div>
       </div>
 
       <div class="card">
-        <h2>${esc(r.groups)}</h2>
+        <div class="cal-head">
+          <h2>${esc(r.groups)}</h2>
+          <button class="btn btn-ghost" type="button" id="edit-groups">✎ ${esc(r.editGroups)}</button>
+        </div>
         <label class="find">${esc(r.findGroup)}
           <input type="search" inputmode="numeric" id="group-search" placeholder="${esc(r.roomPlaceholder)}">
         </label>
         <p id="group-result" class="muted" aria-live="polite"></p>
         <div class="groups">
-          ${CL.groups.map((g, i) => `<div class="group" data-rooms="${g.rooms.join(" ")}"><span class="group-badge g${i + 1}">${esc(ui.group)} ${i + 1}</span><span>${esc(roomsLabel(g))}</span></div>`).join("")}
+          ${G.map((g, i) => `<div class="group" data-rooms="${g.rooms.join(" ")}"><span class="group-badge g${i + 1}">${esc(ui.group)} ${i + 1}</span><span>${esc(roomsLabel(g))}</span></div>`).join("")}
         </div>
         <p class="muted small-note">${esc(r.inactiveNote)}</p>
       </div>
@@ -233,16 +319,82 @@
       })
     );
     $("#cl-reset").addEventListener("click", () => { store.set("checklist", []); renderRengoering(); });
+    $("#cal-prev").addEventListener("click", () => { calOffset--; renderRengoering(); });
+    $("#cal-next").addEventListener("click", () => { calOffset++; renderRengoering(); });
+    const tb = $("#cal-today");
+    if (tb) tb.addEventListener("click", () => { calOffset = 0; renderRengoering(); });
+    $("#edit-groups").addEventListener("click", openGroupEditor);
     $("#group-search").addEventListener("input", (e) => {
       const q = e.target.value.trim();
-      const groups = section("rengoering").querySelectorAll(".group");
+      const els = section("rengoering").querySelectorAll(".group");
       let found = -1;
-      groups.forEach((g, i) => {
+      els.forEach((g, i) => {
         const hit = q.length >= 2 && g.dataset.rooms.split(" ").some((n) => n === q || (q.length === 2 && n.endsWith(q)));
         g.classList.toggle("hit", hit);
         if (hit && found === -1) found = i;
       });
       $("#group-result").textContent = !q ? "" : found >= 0 ? `${r.yourGroup} ${found + 1}.` : q.length >= 2 ? r.noGroup : "";
+    });
+  }
+
+  // Én måned som kalender: en række pr. uge, farvet efter gruppen der gør rent.
+  function monthHtml(first, today) {
+    const ui = t("ui");
+    const r = CL[lang];
+    const title = first.toLocaleDateString(locale(), { month: "long", year: "numeric" });
+    const dayNames = [];
+    for (let i = 0; i < 7; i++) dayNames.push(addDays(new Date(2024, 0, 1), i).toLocaleDateString(locale(), { weekday: "short" }).replace(".", "").slice(0, 2));
+    const thisMonday = mondayOf(today).getTime();
+    const todayKey = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+
+    let rows = "";
+    for (let w = mondayOf(first); w.getMonth() === first.getMonth() || w < first; w = addDays(w, 7)) {
+      const gi = groupForWeek(w);
+      const cls = gi === -1 ? "paused" : gi === null ? "" : `g${gi + 1}`;
+      const label = gi === -1 ? r.paused : gi === null ? "" : `${ui.group[0]}${gi + 1}`;
+      const days = [];
+      for (let d = 0; d < 7; d++) {
+        const day = addDays(w, d);
+        const out = day.getMonth() !== first.getMonth();
+        const isToday = day.getTime() === todayKey;
+        days.push(`<td class="${out ? "out" : ""} ${isToday ? "today" : ""}">${day.getDate()}</td>`);
+      }
+      rows += `<tr class="wk-row ${cls} ${w.getTime() === thisMonday ? "current" : ""}">
+          <th scope="row"><span class="wk-no">${isoWeek(w)}</span><span class="wk-grp">${esc(label)}</span></th>${days.join("")}</tr>`;
+    }
+    return `<div class="month">
+        <h3>${esc(title)}</h3>
+        <table class="cal">
+          <thead><tr><th>${esc(ui.week)}</th>${dayNames.map((d) => `<th>${esc(d)}</th>`).join("")}</tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+  }
+
+  function openGroupEditor() {
+    const r = CL[lang];
+    const ui = t("ui");
+    openEditor({
+      title: r.editGroups,
+      body: `<p class="muted small-note">${esc(r.groupsHelp)}</p>
+        ${groups().map((g, i) => `<label><span class="group-badge g${i + 1}">${esc(ui.group)} ${i + 1}</span>
+          <input type="text" name="g${i}" value="${esc(roomsLabel(g))}" inputmode="numeric" autocomplete="off"></label>`).join("")}`,
+      async save(form, code) {
+        const next = groups().map((_, i) => {
+          const raw = String(form.get(`g${i}`) || "");
+          const rooms = [], inactive = [];
+          raw.split(/[,\s]+/).filter(Boolean).forEach((tok) => {
+            const n = parseInt(tok.replace(/[()]/g, ""), 10);
+            if (!Number.isInteger(n)) return;
+            rooms.push(n);
+            if (/^\(.*\)$/.test(tok)) inactive.push(n);
+          });
+          return { rooms, inactive };
+        });
+        const res = await api("PUT", "/api/settings/groups", next, code);
+        if (res.status === 200) settings.groups = res.data;
+        return res.status;
+      },
     });
   }
 
@@ -260,52 +412,87 @@
   }
 
   function renderKoeleskab() {
-    const K = C.koeleskab;
-    const tx = K[lang];
-    const cell = (v, label) => {
-      if (v === "shared") return `<div class="slot shared">${esc(tx.shared)}</div>`;
-      if (v === null) return `<div class="slot empty" title="${esc(label)}">${esc(tx.unknown)}</div>`;
-      return `<div class="slot" data-room="${v}" data-label="${esc(label)}">${v}</div>`;
+    const tx = C.koeleskab[lang];
+    const F = fridgeData();
+    // where = sti til pladsen, fx "f0.shelves.2" eller "x.3" (ekstrafryser)
+    const cell = (v, label, where) => {
+      const cls = v === "shared" ? "shared" : v === null ? "empty" : "";
+      const text = v === "shared" ? tx.shared : v === null ? tx.empty : v;
+      return `<button type="button" class="slot ${cls}" data-where="${where}" data-label="${esc(label)}" ${typeof v === "number" ? `data-room="${v}"` : ""}
+        title="${esc(label)} – ${esc(tx.edit)}"><span>${esc(text)}</span><span class="slot-edit" aria-hidden="true">✎</span></button>`;
     };
-    const freezerUnknown = K.fridges.some((f) => f.freezer.includes(null)) || K.extraFreezer.includes(null);
 
     section("koeleskab").innerHTML = `
       <h1>${esc(tx.title)}</h1>
       <p class="lead">${esc(tx.intro)}</p>
       <input type="search" inputmode="numeric" class="search" id="fridge-search" placeholder="${esc(tx.search)}" aria-label="${esc(tx.search)}">
       <p id="fridge-result" class="fridge-result" aria-live="polite"></p>
-      <div class="fridges">
-        ${K.fridges.map((f, fi) => `
+      <div class="fridges" style="--cols:${F.fridges.length + 1}">
+        <div class="fridge extra-freezer">
+          <div class="fridge-name">❄️ ${esc(tx.extraFreezer)}</div>
+          <div class="fridge-body">
+            ${F.extraFreezer.map((s, si) => cell(s, `${tx.extraFreezer}, ${tx.drawer.toLowerCase()} ${si + 1}`, `x.${si}`)).join("")}
+          </div>
+        </div>
+        ${F.fridges.map((f, fi) => `
           <div class="fridge">
             <div class="fridge-name">${esc(tx.fridge)} ${fi + 1}</div>
             <div class="fridge-body">
-              ${f.shelves.map((s, si) => cell(s, `${tx.fridge} ${fi + 1}, ${tx.shelf.toLowerCase()} ${si + 1}`)).join("")}
+              ${f.shelves.map((s, si) => cell(s, `${tx.fridge} ${fi + 1}, ${tx.shelf.toLowerCase()} ${si + 1}`, `f${fi}.shelves.${si}`)).join("")}
             </div>
             <div class="freezer-body">
               <div class="freezer-name">❄️ ${esc(tx.freezer)}</div>
-              ${f.freezer.map((s, si) => cell(s, `${tx.freezer} ${fi + 1}, ${tx.drawer.toLowerCase()} ${si + 1}`)).join("")}
+              ${f.freezer.map((s, si) => cell(s, `${tx.freezer} ${fi + 1}, ${tx.drawer.toLowerCase()} ${si + 1}`, `f${fi}.freezer.${si}`)).join("")}
             </div>
           </div>`).join("")}
       </div>
-      <div class="extra-freezer">
-        <div class="fridge-name">❄️ ${esc(tx.extraFreezer)}</div>
-        <div class="extra-slots">
-          ${K.extraFreezer.map((s, si) => cell(s, `${tx.extraFreezer}, ${tx.drawer.toLowerCase()} ${si + 1}`)).join("")}
-        </div>
-      </div>
-      ${freezerUnknown ? `<p class="muted small-note">${esc(tx.freezerTodo)}</p>` : ""}`;
+      <p class="muted small-note">✎ ${esc(tx.editHelp)}</p>`;
+
+    section("koeleskab").querySelectorAll(".slot").forEach((b) => b.addEventListener("click", () => openSlotEditor(b.dataset.where, b.dataset.label)));
 
     $("#fridge-search").addEventListener("input", (e) => {
       const q = e.target.value.trim();
-      const slots = section("koeleskab").querySelectorAll(".slot[data-room]");
+      const slots = section("koeleskab").querySelectorAll(".slot");
       const hits = [];
       slots.forEach((s) => {
-        const hit = q.length >= 2 && (s.dataset.room === q || (q.length === 2 && s.dataset.room.endsWith(q)));
+        const room = s.dataset.room || "";
+        const hit = q.length >= 2 && !!room && (room === q || (q.length === 2 && room.endsWith(q)));
         s.classList.toggle("hit", hit);
         s.classList.toggle("dim", !!q && !hit);
         if (hit) hits.push(s.dataset.label);
       });
       $("#fridge-result").textContent = !q || q.length < 2 ? "" : hits.length ? `${tx.yourFridge}: ${hits.join(" · ")}` : tx.notFound;
+    });
+  }
+
+  function slotRef(data, where) {
+    const [a, b, c] = where.split(".");
+    if (a === "x") return { arr: data.extraFreezer, i: Number(b) };
+    return { arr: data.fridges[Number(a.slice(1))][b], i: Number(c) };
+  }
+
+  function openSlotEditor(where, label) {
+    const tx = C.koeleskab[lang];
+    const data = JSON.parse(JSON.stringify(fridgeData()));
+    const { arr, i } = slotRef(data, where);
+    const cur = arr[i];
+    const opt = (val, text) => `<option value="${val}" ${String(cur) === String(val) ? "selected" : ""}>${esc(text)}</option>`;
+    openEditor({
+      title: `${tx.edit}: ${label}`,
+      body: `<label>${esc(tx.who)}
+          <select name="who">
+            ${C.rooms.map((r) => opt(r, String(r))).join("")}
+            ${opt("shared", tx.shared)}
+            ${opt("null", tx.empty)}
+          </select>
+        </label>`,
+      async save(form, code) {
+        const v = String(form.get("who"));
+        arr[i] = v === "shared" ? "shared" : v === "null" ? null : Number(v);
+        const res = await api("PUT", "/api/settings/fridges", data, code);
+        if (res.status === 200) settings.fridges = res.data;
+        return res.status;
+      },
     });
   }
 
@@ -507,6 +694,7 @@
     showTab();
   }
 
+  document.body.insertAdjacentHTML("beforeend", '<div id="modal" class="modal" hidden></div>');
   $("#main").innerHTML = TABS.map((k) => `<section id="tab-${k}" class="tab" hidden></section>`).join("");
   $("#lang-toggle").addEventListener("click", () => {
     lang = lang === "da" ? "en" : "da";
@@ -517,4 +705,5 @@
 
   renderAll();
   loadMeetings();
+  loadSettings();
 })();

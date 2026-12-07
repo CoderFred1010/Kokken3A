@@ -255,7 +255,7 @@ details summary::-webkit-details-marker { display: none; }
 
 /* Køleskab */
 .fridge-result { min-height: 1.5em; font-weight: 600; color: var(--accent); }
-.fridges { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.fridges { display: grid; grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr)); gap: 8px; align-items: end; }
 .fridge, .extra-freezer { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; }
 .fridge-name, .freezer-name { font-weight: 700; font-size: .85rem; text-align: center; margin-bottom: 6px; }
 .freezer-name { color: var(--muted); margin: 10px 0 4px; }
@@ -265,8 +265,6 @@ details summary::-webkit-details-marker { display: none; }
 .slot.empty { color: var(--muted); font-weight: 400; border-style: dashed; }
 .slot.hit { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .slot.dim { opacity: .35; }
-.extra-freezer { margin-top: 12px; }
-.extra-slots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 
 /* Affald */
 .tip { background: var(--accent-soft); padding: 10px 14px; border-radius: 10px; }
@@ -282,3 +280,83 @@ details summary::-webkit-details-marker { display: none; }
 .form-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .form-actions .btn { margin-top: 0; }
 @media (max-width: 520px) { .meeting-actions { margin-left: 70px; } }
+
+/* ---------- Redigerbare pladser ---------- */
+.slot { position: relative; width: 100%; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; }
+.slot-edit {
+  position: absolute; top: 2px; right: 4px; font-size: .75rem; color: var(--muted);
+  opacity: 0; transition: opacity .15s;
+}
+.slot:hover, .slot:focus-visible { border-color: var(--accent); }
+.slot:hover .slot-edit, .slot:focus-visible .slot-edit { opacity: 1; }
+@media (hover: none) { .slot-edit { opacity: .5; } }
+.extra-freezer { background: var(--accent-soft); border-color: transparent; }
+.extra-freezer .fridge-name { color: var(--accent); }
+@media (max-width: 560px) {
+  .fridges { gap: 4px; }
+  .fridge { padding: 4px; }
+  .fridge-name, .freezer-name { font-size: .7rem; }
+  .slot { padding: 7px 0; font-size: .85rem; }
+}
+
+/* ---------- Dialog ---------- */
+.modal {
+  position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .45);
+  display: grid; place-items: center; padding: 16px;
+}
+.modal[hidden] { display: none; }
+.modal-card {
+  background: var(--surface); color: var(--text); border-radius: var(--radius);
+  padding: 20px; width: min(440px, 100%); max-height: 90vh; overflow: auto; margin: 0;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, .25);
+}
+.modal-card h2 { margin-top: 0; }
+.form select {
+  width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg); color: var(--text); font: inherit; font-weight: 400;
+}
+.modal-card label { display: grid; gap: 6px; }
+
+/* ---------- Rengøringskalender ---------- */
+.now-banner {
+  --gc: var(--accent);
+  border-radius: var(--radius); padding: 18px 20px; margin: 14px 0;
+  background: color-mix(in srgb, var(--gc) 12%, var(--surface)); border: 2px solid var(--gc);
+}
+.now-banner.paused { --gc: var(--muted); }
+.now-week { font-size: 1.6rem; font-weight: 800; line-height: 1.2; }
+.now-group { margin: 6px 0; font-size: 1.1rem; }
+.now-group .group-badge { font-size: 1.05rem; padding: 3px 14px; }
+.cal-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cal-head h2 { margin: 0; }
+.cal-nav { display: flex; gap: 6px; }
+.cal-nav .btn { padding: 6px 12px; }
+.months { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 12px; }
+.month h3 { text-transform: capitalize; margin: 0 0 6px; }
+table.cal { width: 100%; border-collapse: separate; border-spacing: 0 3px; font-variant-numeric: tabular-nums; }
+.cal th, .cal td { text-align: center; padding: 6px 2px; border: 0; font-size: .9rem; }
+.cal thead th { color: var(--muted); font-weight: 600; font-size: .75rem; text-transform: capitalize; }
+.cal tbody th { text-align: left; padding-left: 8px; width: 4.2em; white-space: nowrap; border-radius: 8px 0 0 8px; }
+.cal tbody td:last-child { border-radius: 0 8px 8px 0; }
+.wk-no { font-weight: 700; }
+.wk-grp { display: inline-block; margin-left: 6px; font-size: .7rem; font-weight: 700; color: var(--gc); }
+.wk-row { --gc: transparent; }
+.wk-row > * { background: color-mix(in srgb, var(--gc) 14%, transparent); }
+.wk-row.paused { --gc: var(--muted); }
+.wk-row.paused > * { background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--muted) 12%, transparent) 6px 12px); }
+.wk-row.paused .wk-grp { color: var(--muted); }
+.wk-row.current > * { box-shadow: inset 0 2px 0 var(--gc), inset 0 -2px 0 var(--gc); }
+.wk-row.current > th { box-shadow: inset 2px 2px 0 var(--gc), inset 0 -2px 0 var(--gc); }
+.wk-row.current > td:last-child { box-shadow: inset -2px 2px 0 var(--gc), inset 0 -2px 0 var(--gc); }
+.cal td.out { color: var(--muted); opacity: .45; }
+.cal td.today { font-weight: 800; color: var(--accent-text); background: var(--accent); border-radius: 50%; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: .85rem; color: var(--muted); }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { --gc: var(--muted); width: 14px; height: 14px; border-radius: 4px; background: color-mix(in srgb, var(--gc) 35%, transparent); border: 2px solid var(--gc); }
+.swatch.paused { background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--muted) 35%, transparent) 3px 6px); }
+.wk-row.g1, .swatch.g1 { --gc: var(--g1); } .wk-row.g2, .swatch.g2 { --gc: var(--g2); }
+.wk-row.g3, .swatch.g3 { --gc: var(--g3); } .wk-row.g4, .swatch.g4 { --gc: var(--g4); }
+.wk-row.g5, .swatch.g5 { --gc: var(--g5); }
+.now-banner.g1 { --gc: var(--g1); } .now-banner.g2 { --gc: var(--g2); } .now-banner.g3 { --gc: var(--g3); }
+.now-banner.g4 { --gc: var(--g4); } .now-banner.g5 { --gc: var(--g5); }
+.modal-card label .group-badge { justify-self: start; }
