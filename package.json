@@ -1,0 +1,11 @@
+{
+  "name": "kokken3a",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init:local": "wrangler d1 execute kokken3a --local --file=schema.sql",
+    "db:init:remote": "wrangler d1 execute kokken3a --remote --file=schema.sql",
+    "db:seed:remote": "wrangler d1 execute kokken3a --remote --file=seed.sql"
+  }
+}
